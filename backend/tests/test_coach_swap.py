@@ -77,9 +77,22 @@ def test_unavailable_equipment():
 def test_vague_equipment_reason_rules_out_the_original_equipment():
     assert coach_swap.unavailable_equipment("I don't have the equipment today", ["Barbell"]) == {"barbell"}
     assert coach_swap.unavailable_equipment("the equipment is taken", ["Cable"]) == {"cable"}
-    assert coach_swap.unavailable_equipment("no gear", ["Body Only"]) == set()
     # Without the word "equipment" nothing extra is ruled out.
     assert coach_swap.unavailable_equipment("I don't like it", ["Barbell"]) == set()
+
+
+def test_no_equipment_at_all_rules_out_everything_but_bodyweight():
+    for reason in ("I have no equipment", "without any gear", "no gear"):
+        ruled_out = coach_swap.unavailable_equipment(reason, ["Barbell"])
+        assert {"barbell", "dumbbell", "cable", "bands"} <= ruled_out
+        assert "body only" not in ruled_out
+
+
+def test_vague_equipment_words_need_to_mean_missing_equipment():
+    assert coach_swap.unavailable_equipment("want something without much setup", ["Barbell"]) == set()
+    assert coach_swap.unavailable_equipment("I have no gear issues, just bored", ["Barbell"]) == set()
+    # A named piece next to the word only rules out that piece.
+    assert coach_swap.unavailable_equipment("no barbell equipment", ["Barbell", "Dumbbell"]) == {"barbell"}
 
 
 def test_rank_alternatives_with_vague_equipment_reason():

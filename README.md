@@ -45,7 +45,7 @@ It needs one API key in `.env`:
 - `OPENAI_API_KEY`: used first when set (`gpt-4o-mini` by default). Paid, so no free-tier rate limits.
 - `GOOGLE_API_KEY`: Gemini, used when there's no OpenAI key. Free from <https://aistudio.google.com/apikey>, but rate limited.
 
-`COACH_PROVIDER=openai` or `gemini` forces one, and `COACH_MODEL` overrides the model. Without a key the route returns 503. Restart the backend after changing these.
+The same `OPENAI_API_KEY` is used for exercise enrichment, so if it's already in your `.env` the coach uses OpenAI. `COACH_PROVIDER=openai` or `gemini` forces one, and `OPENAI_COACH_MODEL` / `GEMINI_COACH_MODEL` override each one's model. The backend console logs which one is in use. Without a key, or with a key or model the provider rejects, the route returns 503 saying what to fix. Restart the backend after changing these.
 
 ### Try it in your terminal
 

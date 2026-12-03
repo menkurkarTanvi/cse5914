@@ -5,17 +5,26 @@ without TEST_DATABASE_URL with:
     pytest backend/tests/test_coach_llm.py --noconftest
 """
 
+from types import SimpleNamespace
+
+import httpx
 import openai
 import pytest
+from langchain_core.exceptions import ModelRefusalError
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 
-from agent_chatbot.coach_llm import CoachUnavailableError, coach_provider, get_coach_llm, is_llm_error
+from agent_chatbot.coach_llm import (
+    CoachUnavailableError, coach_provider, get_coach_llm, is_llm_error, is_unusable_output, llm_setup_problem,
+)
 
 
 @pytest.fixture
 def env(monkeypatch):
-    for name in ("COACH_PROVIDER", "COACH_MODEL", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
+    for name in (
+        "COACH_PROVIDER", "OPENAI_COACH_MODEL", "GEMINI_COACH_MODEL", "OPENAI_API_KEY", "GOOGLE_API_KEY",
+        "OPENAI_BASE_URL", "OPENAI_ORG_ID",
+    ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -42,10 +51,22 @@ def test_coach_provider_forces_gemini(env):
     assert isinstance(get_coach_llm(), ChatGoogleGenerativeAI)
 
 
-def test_coach_model_overrides_the_default(env):
+def test_model_settings_override_the_default(env):
     env.setenv("OPENAI_API_KEY", "sk-test")
-    env.setenv("COACH_MODEL", "gpt-test")
+    env.setenv("OPENAI_COACH_MODEL", "gpt-test")
     assert get_coach_llm().model_name == "gpt-test"
+
+
+def test_gemini_model_is_not_sent_to_openai(env):
+    env.setenv("OPENAI_API_KEY", "sk-test")
+    env.setenv("GEMINI_COACH_MODEL", "gemini-test")
+    assert get_coach_llm().model_name == "gpt-4o-mini"
+
+
+def test_blank_openai_key_falls_back_to_gemini(env):
+    env.setenv("OPENAI_API_KEY", "  ")
+    env.setenv("GOOGLE_API_KEY", "google-test")
+    assert coach_provider() == "gemini"
 
 
 def test_no_key_is_reported_clearly(env):
@@ -73,6 +94,29 @@ def test_unknown_provider(env):
         get_coach_llm()
 
 
-def test_openai_failures_count_as_llm_errors():
+def openai_status_error(error_class, status):
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    return error_class("error", response=httpx.Response(status, request=request), body=None)
+
+
+def test_temporary_openai_failures_count_as_llm_errors():
     assert is_llm_error(openai.APITimeoutError(request=None))
+    assert is_llm_error(openai_status_error(openai.RateLimitError, 429))
+    assert is_llm_error(openai_status_error(openai.InternalServerError, 500))
     assert not is_llm_error(KeyError("bug in our code"))
+
+
+def test_bad_openai_key_or_model_is_a_setup_problem_not_busy():
+    bad_key = openai_status_error(openai.AuthenticationError, 401)
+    bad_model = openai_status_error(openai.NotFoundError, 404)
+    assert not is_llm_error(bad_key)
+    assert not is_llm_error(bad_model)
+    assert "OPENAI_API_KEY" in llm_setup_problem(bad_key)
+    assert "OPENAI_COACH_MODEL" in llm_setup_problem(bad_model)
+    assert llm_setup_problem(openai_status_error(openai.RateLimitError, 429)) is None
+
+
+def test_refusals_and_cut_off_replies_are_unusable_output():
+    assert is_unusable_output(ModelRefusalError("I can't help with that"))
+    assert is_unusable_output(openai.LengthFinishReasonError(completion=SimpleNamespace(usage=None)))
+    assert not is_unusable_output(KeyError("bug in our code"))

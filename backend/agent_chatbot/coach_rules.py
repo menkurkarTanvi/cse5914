@@ -33,19 +33,22 @@ SWAP_OPTION_COUNT = 3
 
 # Equipment counts as unavailable only when one of these sits right next to
 # it: "no barbell", "don't have dumbbells", "the cable machine is taken".
-UNAVAILABLE_BEFORE = (
-    r"\b(?:no|without|don'?t have|do not have|haven'?t got|can'?t use|cannot use|no access to)"
-    r"\s+(?:a |an |any |the |my )?(?:\w+ )?"
-)
+UNAVAILABLE_NEGATION = r"\b(?:no|without|don'?t have|do not have|haven'?t got|can'?t use|cannot use|no access to)\s+"
+
+UNAVAILABLE_BEFORE = UNAVAILABLE_NEGATION + r"(?:a |an |any |the |my )?(?:\w+ )?"
 
 UNAVAILABLE_AFTER = (
     r"s?\s+(?:\w+\s+)?(?:is|are|'s)\s+(?:all\s+)?"
     r"(?:busy|taken|broken|in use|occupied|unavailable|not available|out of order)\b"
 )
 
-# Words for "whatever this exercise uses": "I don't have the equipment",
-# "the gear is taken". These rule out the original exercise's equipment.
-VAGUE_EQUIPMENT_WORDS = ("equipment", "gear", "setup")
+# Words for equipment in general. "I don't have the equipment" or "the gear
+# is taken" rules out what the original exercise uses; "no equipment" or
+# "without any gear" rules out everything but bodyweight.
+VAGUE_EQUIPMENT_WORDS = ("equipment", "gear")
+
+# "No gear issues" isn't about missing equipment.
+NOT_ABOUT_EQUIPMENT = r"(?!\s+(?:issues?|problems?))"
 
 # A reason only becomes an injury limitation when it mentions pain.
 PAIN_WORDS = (

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 
 from dotenv import load_dotenv
@@ -7,10 +8,15 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 
 load_dotenv()
 
+# uvicorn's logger, so these lines show up in the backend's console.
+logger = logging.getLogger("uvicorn.error")
+
 # The AI coach's model. OpenAI is used when OPENAI_API_KEY is set (paid, no
 # free-tier rate limits); otherwise Gemini (free tier) with GOOGLE_API_KEY.
-# COACH_PROVIDER forces one ("openai" or "gemini"), and COACH_MODEL overrides
-# the model. Any LangChain chat model with structured output works.
+# COACH_PROVIDER forces one ("openai" or "gemini"), and OPENAI_COACH_MODEL /
+# GEMINI_COACH_MODEL override each provider's model, so a model name never
+# reaches the wrong provider. Any LangChain chat model with structured output
+# works.
 DEFAULT_COACH_MODELS = {
     "openai": "gpt-4o-mini",
     "gemini": "gemini-3.5-flash",
@@ -19,6 +25,11 @@ DEFAULT_COACH_MODELS = {
 API_KEY_SETTINGS = {
     "openai": "OPENAI_API_KEY",
     "gemini": "GOOGLE_API_KEY",
+}
+
+MODEL_SETTINGS = {
+    "openai": "OPENAI_COACH_MODEL",
+    "gemini": "GEMINI_COACH_MODEL",
 }
 
 # How many earlier chat turns the model sees.
@@ -40,7 +51,7 @@ def coach_provider() -> str:
             )
         return provider
     for provider, setting in API_KEY_SETTINGS.items():
-        if os.getenv(setting):
+        if os.getenv(setting, "").strip():
             return provider
     raise CoachUnavailableError(
         "The AI coach needs OPENAI_API_KEY or GOOGLE_API_KEY in .env "
@@ -50,7 +61,7 @@ def coach_provider() -> str:
 
 def get_coach_llm():
     provider = coach_provider()
-    api_key = os.getenv(API_KEY_SETTINGS[provider])
+    api_key = os.getenv(API_KEY_SETTINGS[provider], "").strip()
     if not api_key:
         raise CoachUnavailableError(
             f"COACH_PROVIDER is {provider!r}, but {API_KEY_SETTINGS[provider]} is not set in .env."
@@ -61,7 +72,10 @@ def get_coach_llm():
             f"{API_KEY_SETTINGS[provider]} in .env contains non-ASCII characters, often "
             "lookalike letters from copying the key. Paste the key again."
         )
-    model = os.getenv("COACH_MODEL") or DEFAULT_COACH_MODELS[provider]
+    model = os.getenv(MODEL_SETTINGS[provider]) or DEFAULT_COACH_MODELS[provider]
+    # An OPENAI_API_KEY set for exercise enrichment also switches the coach
+    # to OpenAI, so say which one is in use.
+    logger.info("AI coach: using %s (%s)", provider, model)
 
     if provider == "openai":
         from langchain_openai import ChatOpenAI
@@ -84,29 +98,57 @@ def get_coach_llm():
 LLM_TIMEOUT_SECONDS = 30
 
 
+def _openai():
+    """The openai package, or None on a Gemini-only install without it."""
+    try:
+        import openai
+    except ImportError:
+        return None
+    return openai
+
+
 def is_llm_error(exc: BaseException) -> bool:
-    """True for failures of the model call itself (rate limit, outage,
-    timeout, unusable output), as opposed to bugs in our code."""
+    """True for temporary failures of the model call itself (rate limit,
+    outage, timeout, unusable output), as opposed to bugs in our code or a
+    setup problem (see llm_setup_problem)."""
     import asyncio
 
     import httpx
-    import openai
     from google.genai.errors import APIError
     from langchain_core.exceptions import OutputParserException
     from langchain_google_genai._common import GoogleGenerativeAIError
 
-    return isinstance(
-        exc,
-        (
-            GoogleGenerativeAIError,
-            APIError,
-            # Rate limits, timeouts, connection failures and 5xx from OpenAI.
-            openai.APIError,
-            OutputParserException,
-            httpx.TimeoutException,
-            asyncio.TimeoutError,
-        ),
-    )
+    errors = [GoogleGenerativeAIError, APIError, OutputParserException, httpx.TimeoutException, asyncio.TimeoutError]
+    openai = _openai()
+    if openai is not None:
+        # Rate limits, timeouts, connection failures and 5xx. Not every
+        # openai.APIError: a bad key or model name would never go away.
+        errors += [openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError]
+    return isinstance(exc, tuple(errors))
+
+
+def llm_setup_problem(exc: BaseException) -> str | None:
+    """What to fix in .env when the model call failed because of the setup
+    (a rejected key, an unknown model), else None."""
+    openai = _openai()
+    if openai is None:
+        return None
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        return "OpenAI rejected OPENAI_API_KEY. Check the key in .env."
+    if isinstance(exc, openai.NotFoundError):
+        return "OpenAI doesn't have the coach's model. Check OPENAI_COACH_MODEL in .env."
+    return None
+
+
+def is_unusable_output(exc: BaseException) -> bool:
+    """True when the model answered but gave nothing usable: it refused, or
+    the reply was cut off. Callers fall back to plain chat."""
+    from langchain_core.exceptions import ModelRefusalError
+
+    openai = _openai()
+    if openai is not None and isinstance(exc, openai.LengthFinishReasonError):
+        return True
+    return isinstance(exc, ModelRefusalError)
 
 
 # ============================================================

@@ -9,13 +9,14 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import defer
 
 from agent_chatbot.coach_rules import (
-    PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE, VAGUE_EQUIPMENT_WORDS,
+    NOT_ABOUT_EQUIPMENT, PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE,
+    UNAVAILABLE_NEGATION, VAGUE_EQUIPMENT_WORDS,
 )
 from agent_chatbot.nodes.coach import CoachState, find_workout_exercise
 from agent.nodes.new_program import _clean_terms, is_exercise_allowed, normalize_equipment, score_exercise
 from agent_chatbot.program_rules import (
     ALWAYS_AVAILABLE_EQUIPMENT, BASE_CATEGORIES, EQUIPMENT_ALIASES,
-    EQUIPMENT_PREFERENCE, EXTRA_CATEGORIES_BY_GOAL, STAPLE_KEYWORDS,
+    EQUIPMENT_PREFERENCE, FULL_GYM_EQUIPMENT, EXTRA_CATEGORIES_BY_GOAL, STAPLE_KEYWORDS,
 )
 
 if TYPE_CHECKING:
@@ -178,15 +179,19 @@ def _alternative_score(
 
 def unavailable_equipment(reason: str | None, original_equipment: list[str] | None = None) -> set[str]:
     """Equipment a reason rules out: "no barbell, dumbbells are fine" rules
-    out the barbell only. A vague reason ("I don't have the equipment") rules
-    out what the original exercise uses."""
+    out the barbell only. "I don't have the equipment" rules out what the
+    original exercise uses, and "no equipment" everything but bodyweight."""
     if not reason:
         return set()
     text = reason.lower()
 
     found = set()
-    vague = "|".join(VAGUE_EQUIPMENT_WORDS)
-    if re.search(rf"{UNAVAILABLE_BEFORE}(?:{vague})\b", text) or re.search(rf"\b(?:{vague}){UNAVAILABLE_AFTER}", text):
+    vague = rf"(?:{'|'.join(VAGUE_EQUIPMENT_WORDS)})\b{NOT_ABOUT_EQUIPMENT}"
+    if re.search(rf"{UNAVAILABLE_NEGATION}(?:any )?{vague}", text):
+        found |= FULL_GYM_EQUIPMENT - ALWAYS_AVAILABLE_EQUIPMENT
+    elif re.search(rf"{UNAVAILABLE_NEGATION}(?:the|my|that|this) {vague}", text) or re.search(
+        rf"\b{vague}{UNAVAILABLE_AFTER}", text
+    ):
         found |= normalize_equipment(original_equipment or []) - ALWAYS_AVAILABLE_EQUIPMENT
 
     names = {name: name for name in (

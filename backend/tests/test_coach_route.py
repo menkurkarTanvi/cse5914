@@ -8,6 +8,8 @@ conftest.py needs TEST_DATABASE_URL, so without it run:
 
 import asyncio
 
+import httpx
+import openai
 from httpx import ASGITransport, AsyncClient
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 
@@ -44,6 +46,28 @@ def test_route_llm_failure_is_503(monkeypatch):
     response = call_route(monkeypatch, FailingLLM({"intent": "other"}), {"message": "hi"})
     assert response.status_code == 503
     assert "busy" in response.json()["detail"]
+
+
+def test_route_openai_rate_limit_is_busy(monkeypatch):
+    class RateLimitedLLM(FakeLLM):
+        async def _classify(self, messages):
+            request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+            raise openai.RateLimitError("429", response=httpx.Response(429, request=request), body=None)
+
+    response = call_route(monkeypatch, RateLimitedLLM({"intent": "other"}), {"message": "hi"})
+    assert response.status_code == 503
+    assert "busy" in response.json()["detail"]
+
+
+def test_route_rejected_openai_key_says_what_to_fix(monkeypatch):
+    class RejectedKeyLLM(FakeLLM):
+        async def _classify(self, messages):
+            request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+            raise openai.AuthenticationError("401", response=httpx.Response(401, request=request), body=None)
+
+    response = call_route(monkeypatch, RejectedKeyLLM({"intent": "other"}), {"message": "hi"})
+    assert response.status_code == 503
+    assert "OPENAI_API_KEY" in response.json()["detail"]
 
 
 def test_route_proposal_needs_follow_up(monkeypatch):

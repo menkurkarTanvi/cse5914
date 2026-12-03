@@ -20,10 +20,16 @@ from agent_chatbot.nodes.coach_changes import workout_minutes
 
 async def classify_message(state: CoachState, llm) -> dict:
     """Ask the LLM for intent and details, then decide on a follow-up."""
-    from agent_chatbot.coach_llm import build_classifier_messages
+    from agent_chatbot.coach_llm import build_classifier_messages, is_unusable_output
 
     structured = llm.with_structured_output(CoachIntent)
-    result = await structured.ainvoke(build_classifier_messages(state))
+    try:
+        result = await structured.ainvoke(build_classifier_messages(state))
+    except Exception as exc:
+        # OpenAI raises on a refusal or a cut-off reply instead of returning None.
+        if not is_unusable_output(exc):
+            raise
+        result = None
     if result is None:
         # The model returned nothing usable; answer as plain chat.
         result = CoachIntent(intent="other")

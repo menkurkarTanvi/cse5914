@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
-from agent_chatbot.coach_llm import CoachUnavailableError, is_llm_error
+from agent_chatbot.coach_llm import CoachUnavailableError, is_llm_error, llm_setup_problem, logger
 from agent_chatbot.nodes.coach_changes import sign_pending_action, verify_pending_action
 from dependencies import CurrentUserId
 from schemas.coach import CoachChatRequest, CoachChatResponse
@@ -39,9 +39,15 @@ async def chat(payload: CoachChatRequest, user_id: CurrentUserId):
             "pending_expired": payload.pending_action is not None and pending is None,
         })
     except Exception as exc:
-        # Gemini failing (often the free tier's rate limit) is temporary, so
-        # tell the client to retry instead of returning a bare 500.
+        # A rejected key or unknown model won't fix itself: say what to change.
+        problem = llm_setup_problem(exc)
+        if problem:
+            logger.error("AI coach: %s (%s)", problem, exc)
+            raise HTTPException(status_code=503, detail=problem)
+        # The model failing (often a rate limit) is temporary, so tell the
+        # client to retry instead of returning a bare 500.
         if is_llm_error(exc):
+            logger.warning("AI coach busy: %s: %s", type(exc).__name__, exc)
             raise HTTPException(
                 status_code=503,
                 detail="The AI coach is busy right now. Please try again in a minute.",

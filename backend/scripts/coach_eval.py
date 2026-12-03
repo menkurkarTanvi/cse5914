@@ -4,7 +4,8 @@ to compare models or prompt changes side by side.
 
 Runs the coach in-process against your local database (no backend server or
 login needed), with the real model from .env. Nothing is saved: confirming a
-proposal is replaced by a dry run that only reports what would change.
+proposal is replaced by a dry run that only reports what would change, and
+every database write is rolled back.
 
 From the backend folder:
 
@@ -105,6 +106,11 @@ async def main(user_name: str, delay: float) -> None:
     from agent_chatbot.nodes import coach, coach_changes
     from scripts.coach_chat import _find_user_id
     import uuid
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    # Loading the context closes a program whose workouts are all in the
+    # past, and that would be saved. Roll back every write instead.
+    AsyncSession.commit = AsyncSession.rollback
 
     user_id = uuid.UUID(await _find_user_id(user_name))
     llm = get_coach_llm()

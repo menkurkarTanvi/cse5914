@@ -8,6 +8,8 @@ conftest.py needs TEST_DATABASE_URL, so without it run:
 
 import asyncio
 
+from langchain_core.exceptions import ModelRefusalError
+
 from agent_chatbot.coach_graph import build_coach_graph
 from agent_chatbot.nodes import coach
 from agent_chatbot.nodes import coach_intent
@@ -115,6 +117,18 @@ def test_wrong_exercise_is_not_adjusted():
 # ============================================================
 # Confirm / decline routing
 # ============================================================
+
+def test_classifier_refusal_is_answered_as_plain_chat():
+    class RefusingLLM(FakeLLM):
+        async def _classify(self, messages):
+            raise ModelRefusalError("I can't help with that")
+
+    llm = RefusingLLM({"intent": "other"})
+    graph = build_coach_graph(llm, load_context=fake_context(workout()))
+    result = asyncio.run(graph.ainvoke({"user_id": USER_ID, "message": "hi", "history": [], "pending": None}))
+    assert result["intent"]["intent"] == "other"
+    assert result["reply"] == "Fake answer."
+
 
 def test_confirm_with_nothing_pending_is_a_general_reply():
     result, _ = run({"intent": "confirm"}, "yes", answer="What can I help with?")
