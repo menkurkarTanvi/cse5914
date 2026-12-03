@@ -130,6 +130,12 @@ def test_classifier_refusal_is_answered_as_plain_chat():
     assert result["reply"] == "Fake answer."
 
 
+def test_empty_answer_gets_a_fallback_reply():
+    # OpenAI's plain replies come back empty when it refuses.
+    result, _ = run({"intent": "other"}, "hi", answer="")
+    assert result["reply"] == coach.EMPTY_REPLY
+
+
 def test_confirm_with_nothing_pending_is_a_general_reply():
     result, _ = run({"intent": "confirm"}, "yes", answer="What can I help with?")
     assert result["reply"] == "What can I help with?"

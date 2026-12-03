@@ -42,7 +42,8 @@ async def chat(payload: CoachChatRequest, user_id: CurrentUserId):
         # A rejected key or unknown model won't fix itself: say what to change.
         problem = llm_setup_problem(exc)
         if problem:
-            logger.error("AI coach: %s (%s)", problem, exc)
+            # Only the error type: OpenAI's message can include part of the key.
+            logger.error("AI coach: %s (%s)", problem, type(exc).__name__)
             raise HTTPException(status_code=503, detail=problem)
         # The model failing (often a rate limit) is temporary, so tell the
         # client to retry instead of returning a bare 500.

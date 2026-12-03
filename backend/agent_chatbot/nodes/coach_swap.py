@@ -9,8 +9,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import defer
 
 from agent_chatbot.coach_rules import (
-    NOT_ABOUT_EQUIPMENT, PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE,
-    UNAVAILABLE_NEGATION, VAGUE_EQUIPMENT_WORDS,
+    NOT_ABOUT_EQUIPMENT, PAIN_WORDS, STILL_AVAILABLE, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER,
+    UNAVAILABLE_BEFORE, UNAVAILABLE_NEGATION, VAGUE_EQUIPMENT_WORDS,
 )
 from agent_chatbot.nodes.coach import CoachState, find_workout_exercise
 from agent.nodes.new_program import _clean_terms, is_exercise_allowed, normalize_equipment, score_exercise
@@ -185,20 +185,26 @@ def unavailable_equipment(reason: str | None, original_equipment: list[str] | No
         return set()
     text = reason.lower()
 
-    found = set()
-    vague = rf"(?:{'|'.join(VAGUE_EQUIPMENT_WORDS)})\b{NOT_ABOUT_EQUIPMENT}"
-    if re.search(rf"{UNAVAILABLE_NEGATION}(?:any )?{vague}", text):
-        found |= FULL_GYM_EQUIPMENT - ALWAYS_AVAILABLE_EQUIPMENT
-    elif re.search(rf"{UNAVAILABLE_NEGATION}(?:the|my|that|this) {vague}", text) or re.search(
-        rf"\b{vague}{UNAVAILABLE_AFTER}", text
-    ):
-        found |= normalize_equipment(original_equipment or []) - ALWAYS_AVAILABLE_EQUIPMENT
-
     names = {name: name for name in (
         "barbell", "dumbbell", "cable", "machine", "kettlebells", "bands",
         "medicine ball", "exercise ball", "e-z curl bar",
     )}
     names.update({alias: target for alias, target in EQUIPMENT_ALIASES.items() if isinstance(target, str)})
+
+    found = set()
+    vague = rf"(?:{'|'.join(VAGUE_EQUIPMENT_WORDS)})\b{NOT_ABOUT_EQUIPMENT}"
+    if re.search(rf"{UNAVAILABLE_NEGATION}(?:any (?:of (?:the|my) )?)?(?:gym |home )?{vague}", text) or re.search(
+        rf"\bnone of (?:the|my) {vague}", text
+    ):
+        still_available = {
+            target for word, target in names.items()
+            if re.search(STILL_AVAILABLE.format(name=re.escape(word)), text)
+        }
+        found |= FULL_GYM_EQUIPMENT - ALWAYS_AVAILABLE_EQUIPMENT - still_available
+    elif re.search(rf"{UNAVAILABLE_NEGATION}(?:the|my|that|this) {vague}", text) or re.search(
+        rf"\b{vague}{UNAVAILABLE_AFTER}", text
+    ):
+        found |= normalize_equipment(original_equipment or []) - ALWAYS_AVAILABLE_EQUIPMENT
 
     for word, target in names.items():
         if target in ALWAYS_AVAILABLE_EQUIPMENT:

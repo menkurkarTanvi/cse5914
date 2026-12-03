@@ -50,6 +50,13 @@ VAGUE_EQUIPMENT_WORDS = ("equipment", "gear")
 # "No gear issues" isn't about missing equipment.
 NOT_ABOUT_EQUIPMENT = r"(?!\s+(?:issues?|problems?))"
 
+# Equipment the user says they still have ("no equipment, dumbbells are
+# fine", "no equipment but I have bands"). {name} is filled in per piece.
+STILL_AVAILABLE = (
+    r"(?<!n't )(?<!not )(?<!cannot )\b(?:have|got|use|using)\s+(?:a |an |some |my |the )?{name}"
+    r"|\b{name}s?\s+(?:is|are)\s+(?:fine|ok|okay|available|free)\b"
+)
+
 # A reason only becomes an injury limitation when it mentions pain.
 PAIN_WORDS = (
     "pain", "hurt", "sore", "injur", "tweak", "ache", "strain", "sprain",

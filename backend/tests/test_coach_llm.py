@@ -116,7 +116,15 @@ def test_bad_openai_key_or_model_is_a_setup_problem_not_busy():
     assert llm_setup_problem(openai_status_error(openai.RateLimitError, 429)) is None
 
 
+def test_bad_gemini_key_or_model_is_a_setup_problem_not_busy():
+    from langchain_google_genai.chat_models import GoogleAuthenticationError, GoogleModelNotFoundError
+
+    assert "GOOGLE_API_KEY" in llm_setup_problem(GoogleAuthenticationError("401"))
+    assert "GEMINI_COACH_MODEL" in llm_setup_problem(GoogleModelNotFoundError("404"))
+
+
 def test_refusals_and_cut_off_replies_are_unusable_output():
     assert is_unusable_output(ModelRefusalError("I can't help with that"))
     assert is_unusable_output(openai.LengthFinishReasonError(completion=SimpleNamespace(usage=None)))
+    assert is_unusable_output(openai.ContentFilterFinishReasonError())
     assert not is_unusable_output(KeyError("bug in our code"))

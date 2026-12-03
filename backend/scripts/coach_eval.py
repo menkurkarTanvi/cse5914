@@ -102,15 +102,20 @@ async def run_case(graph, user_id, case, first_exercise) -> dict:
 
 async def main(user_name: str, delay: float) -> None:
     from agent_chatbot.coach_graph import build_coach_graph
-    from agent_chatbot.coach_llm import coach_provider, get_coach_llm, is_llm_error
+    from agent_chatbot.coach_llm import coach_provider, get_coach_llm, is_llm_error, llm_setup_problem
     from agent_chatbot.nodes import coach, coach_changes
     from scripts.coach_chat import _find_user_id
     import uuid
     from sqlalchemy.ext.asyncio import AsyncSession
 
     # Loading the context closes a program whose workouts are all in the
-    # past, and that would be saved. Roll back every write instead.
-    AsyncSession.commit = AsyncSession.rollback
+    # past, and that would be saved. Commit only flushes instead, so the
+    # write is dropped when the session closes. (A rollback here would expire
+    # the loaded rows, and the next read of them fails in async SQLAlchemy.)
+    async def flush_only(session):
+        await session.flush()
+
+    AsyncSession.commit = flush_only
 
     user_id = uuid.UUID(await _find_user_id(user_name))
     llm = get_coach_llm()
@@ -135,6 +140,9 @@ async def main(user_name: str, delay: float) -> None:
         try:
             outcome = await run_case(graph, user_id, case, first_exercise)
         except Exception as exc:
+            problem = llm_setup_problem(exc)
+            if problem:
+                sys.exit(f"  setup problem: {problem}")
             kind = "model error" if is_llm_error(exc) else "ERROR"
             print(f"  {kind}: {type(exc).__name__}: {exc}\n")
             flagged += 1

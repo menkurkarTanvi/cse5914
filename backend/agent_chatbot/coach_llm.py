@@ -130,23 +130,37 @@ def is_llm_error(exc: BaseException) -> bool:
 def llm_setup_problem(exc: BaseException) -> str | None:
     """What to fix in .env when the model call failed because of the setup
     (a rejected key, an unknown model), else None."""
+    from langchain_core.exceptions import (
+        ModelAuthenticationError, ModelNotFoundError, ModelPermissionDeniedError,
+    )
+    from langchain_google_genai._common import GoogleGenerativeAIError
+
+    bad_key = [ModelAuthenticationError, ModelPermissionDeniedError]
+    bad_model = [ModelNotFoundError]
     openai = _openai()
-    if openai is None:
-        return None
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return "OpenAI rejected OPENAI_API_KEY. Check the key in .env."
-    if isinstance(exc, openai.NotFoundError):
-        return "OpenAI doesn't have the coach's model. Check OPENAI_COACH_MODEL in .env."
+    if openai is not None:
+        bad_key += [openai.AuthenticationError, openai.PermissionDeniedError]
+        bad_model += [openai.NotFoundError]
+
+    provider = "gemini" if isinstance(exc, GoogleGenerativeAIError) else "openai"
+    name = "Gemini" if provider == "gemini" else "OpenAI"
+    if isinstance(exc, tuple(bad_key)):
+        return f"{name} rejected {API_KEY_SETTINGS[provider]}. Check the key in .env."
+    if isinstance(exc, tuple(bad_model)):
+        return f"{name} doesn't have the coach's model. Check {MODEL_SETTINGS[provider]} in .env."
     return None
 
 
 def is_unusable_output(exc: BaseException) -> bool:
-    """True when the model answered but gave nothing usable: it refused, or
-    the reply was cut off. Callers fall back to plain chat."""
+    """True when the model answered but gave nothing usable: it refused, its
+    content filter stopped it, or the reply was cut off. Callers fall back to
+    plain chat."""
     from langchain_core.exceptions import ModelRefusalError
 
     openai = _openai()
-    if openai is not None and isinstance(exc, openai.LengthFinishReasonError):
+    if openai is not None and isinstance(
+        exc, (openai.LengthFinishReasonError, openai.ContentFilterFinishReasonError)
+    ):
         return True
     return isinstance(exc, ModelRefusalError)
 
