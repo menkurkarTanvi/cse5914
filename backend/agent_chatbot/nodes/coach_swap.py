@@ -8,12 +8,15 @@ from sqlalchemy import Text, bindparam, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import defer
 
-from agent_chatbot.coach_rules import PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE
+from agent_chatbot.coach_rules import (
+    NOT_ABOUT_EQUIPMENT, PAIN_WORDS, STILL_AVAILABLE, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER,
+    UNAVAILABLE_BEFORE, UNAVAILABLE_NEGATION, VAGUE_EQUIPMENT_WORDS,
+)
 from agent_chatbot.nodes.coach import CoachState, find_workout_exercise
 from agent.nodes.new_program import _clean_terms, is_exercise_allowed, normalize_equipment, score_exercise
 from agent_chatbot.program_rules import (
     ALWAYS_AVAILABLE_EQUIPMENT, BASE_CATEGORIES, EQUIPMENT_ALIASES,
-    EQUIPMENT_PREFERENCE, EXTRA_CATEGORIES_BY_GOAL, STAPLE_KEYWORDS,
+    EQUIPMENT_PREFERENCE, FULL_GYM_EQUIPMENT, EXTRA_CATEGORIES_BY_GOAL, STAPLE_KEYWORDS,
 )
 
 if TYPE_CHECKING:
@@ -112,7 +115,7 @@ def rank_alternatives(
     """Best replacements for ``original``: same muscles, allowed for this user,
     and respecting the reason for the swap ("no barbell", "knee pain")."""
     point = dict(starting_point)
-    unavailable = unavailable_equipment(reason)
+    unavailable = unavailable_equipment(reason, original.get("equipment_required"))
     point["available_equipment"] = sorted(
         (set(point["available_equipment"]) - unavailable) | ALWAYS_AVAILABLE_EQUIPMENT
     )
@@ -174,9 +177,10 @@ def _alternative_score(
     return score, why
 
 
-def unavailable_equipment(reason: str | None) -> set[str]:
+def unavailable_equipment(reason: str | None, original_equipment: list[str] | None = None) -> set[str]:
     """Equipment a reason rules out: "no barbell, dumbbells are fine" rules
-    out the barbell only."""
+    out the barbell only. "I don't have the equipment" rules out what the
+    original exercise uses, and "no equipment" everything but bodyweight."""
     if not reason:
         return set()
     text = reason.lower()
@@ -188,6 +192,20 @@ def unavailable_equipment(reason: str | None) -> set[str]:
     names.update({alias: target for alias, target in EQUIPMENT_ALIASES.items() if isinstance(target, str)})
 
     found = set()
+    vague = rf"(?:{'|'.join(VAGUE_EQUIPMENT_WORDS)})\b{NOT_ABOUT_EQUIPMENT}"
+    if re.search(rf"{UNAVAILABLE_NEGATION}(?:any (?:of (?:the|my) )?)?(?:gym |home )?{vague}", text) or re.search(
+        rf"\bnone of (?:the|my) {vague}", text
+    ):
+        still_available = {
+            target for word, target in names.items()
+            if re.search(STILL_AVAILABLE.format(name=re.escape(word)), text)
+        }
+        found |= FULL_GYM_EQUIPMENT - ALWAYS_AVAILABLE_EQUIPMENT - still_available
+    elif re.search(rf"{UNAVAILABLE_NEGATION}(?:the|my|that|this) {vague}", text) or re.search(
+        rf"\b{vague}{UNAVAILABLE_AFTER}", text
+    ):
+        found |= normalize_equipment(original_equipment or []) - ALWAYS_AVAILABLE_EQUIPMENT
+
     for word, target in names.items():
         if target in ALWAYS_AVAILABLE_EQUIPMENT:
             continue

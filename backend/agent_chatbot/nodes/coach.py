@@ -193,6 +193,10 @@ async def _search_exercise_by_name(session, name: str) -> Exercise | None:
     return await session.scalar(query)
 
 
+# Shown when the model returns no text, e.g. OpenAI refusing to answer.
+EMPTY_REPLY = "Sorry, I can't help with that one. Ask me about your training or today's workout."
+
+
 def _text(response) -> str:
     content = response.content
     if isinstance(content, list):
@@ -200,7 +204,7 @@ def _text(response) -> str:
             part.get("text", "") if isinstance(part, dict) else str(part)
             for part in content
         )
-    return content.strip()
+    return content.strip() or EMPTY_REPLY
 
 
 # ============================================================
