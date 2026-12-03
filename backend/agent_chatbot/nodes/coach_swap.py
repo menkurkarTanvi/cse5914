@@ -8,7 +8,9 @@ from sqlalchemy import Text, bindparam, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import defer
 
-from agent_chatbot.coach_rules import PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE
+from agent_chatbot.coach_rules import (
+    PAIN_WORDS, SWAP_OPTION_COUNT, UNAVAILABLE_AFTER, UNAVAILABLE_BEFORE, VAGUE_EQUIPMENT_WORDS,
+)
 from agent_chatbot.nodes.coach import CoachState, find_workout_exercise
 from agent.nodes.new_program import _clean_terms, is_exercise_allowed, normalize_equipment, score_exercise
 from agent_chatbot.program_rules import (
@@ -112,7 +114,7 @@ def rank_alternatives(
     """Best replacements for ``original``: same muscles, allowed for this user,
     and respecting the reason for the swap ("no barbell", "knee pain")."""
     point = dict(starting_point)
-    unavailable = unavailable_equipment(reason)
+    unavailable = unavailable_equipment(reason, original.get("equipment_required"))
     point["available_equipment"] = sorted(
         (set(point["available_equipment"]) - unavailable) | ALWAYS_AVAILABLE_EQUIPMENT
     )
@@ -174,12 +176,18 @@ def _alternative_score(
     return score, why
 
 
-def unavailable_equipment(reason: str | None) -> set[str]:
+def unavailable_equipment(reason: str | None, original_equipment: list[str] | None = None) -> set[str]:
     """Equipment a reason rules out: "no barbell, dumbbells are fine" rules
-    out the barbell only."""
+    out the barbell only. A vague reason ("I don't have the equipment") rules
+    out what the original exercise uses."""
     if not reason:
         return set()
     text = reason.lower()
+
+    found = set()
+    vague = "|".join(VAGUE_EQUIPMENT_WORDS)
+    if re.search(rf"{UNAVAILABLE_BEFORE}(?:{vague})\b", text) or re.search(rf"\b(?:{vague}){UNAVAILABLE_AFTER}", text):
+        found |= normalize_equipment(original_equipment or []) - ALWAYS_AVAILABLE_EQUIPMENT
 
     names = {name: name for name in (
         "barbell", "dumbbell", "cable", "machine", "kettlebells", "bands",
@@ -187,7 +195,6 @@ def unavailable_equipment(reason: str | None) -> set[str]:
     )}
     names.update({alias: target for alias, target in EQUIPMENT_ALIASES.items() if isinstance(target, str)})
 
-    found = set()
     for word, target in names.items():
         if target in ALWAYS_AVAILABLE_EQUIPMENT:
             continue

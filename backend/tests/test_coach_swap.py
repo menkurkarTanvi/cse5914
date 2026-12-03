@@ -74,6 +74,22 @@ def test_unavailable_equipment():
     assert coach_swap.unavailable_equipment(None) == set()
 
 
+def test_vague_equipment_reason_rules_out_the_original_equipment():
+    assert coach_swap.unavailable_equipment("I don't have the equipment today", ["Barbell"]) == {"barbell"}
+    assert coach_swap.unavailable_equipment("the equipment is taken", ["Cable"]) == {"cable"}
+    assert coach_swap.unavailable_equipment("no gear", ["Body Only"]) == set()
+    # Without the word "equipment" nothing extra is ruled out.
+    assert coach_swap.unavailable_equipment("I don't like it", ["Barbell"]) == set()
+
+
+def test_rank_alternatives_with_vague_equipment_reason():
+    original = workout()[0]["exercise"]  # barbell bench press
+    options = coach_swap.rank_alternatives(
+        original, CHEST, coach_swap.coach_starting_point(PROFILE), set(), "I don't have the equipment today",
+    )
+    assert "Barbell Incline Bench Press" not in [option["name"] for option in options]
+
+
 def test_unavailable_equipment_needs_the_negation_next_to_it():
     assert coach_swap.unavailable_equipment("no barbell, dumbbells are fine") == {"barbell"}
     assert coach_swap.unavailable_equipment("no machine, I'll use a cable") == {"machine"}

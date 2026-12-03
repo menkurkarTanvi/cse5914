@@ -43,6 +43,10 @@ UNAVAILABLE_AFTER = (
     r"(?:busy|taken|broken|in use|occupied|unavailable|not available|out of order)\b"
 )
 
+# Words for "whatever this exercise uses": "I don't have the equipment",
+# "the gear is taken". These rule out the original exercise's equipment.
+VAGUE_EQUIPMENT_WORDS = ("equipment", "gear", "setup")
+
 # A reason only becomes an injury limitation when it mentions pain.
 PAIN_WORDS = (
     "pain", "hurt", "sore", "injur", "tweak", "ache", "strain", "sprain",

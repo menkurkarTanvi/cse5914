@@ -122,6 +122,9 @@ How to read short replies:
 - If the coach offered numbered options, a pick ("2", "the second one", "dumbbell bench") is intent "confirm" with selected_option set to that number.
 - If the coach proposed a change and asked whether to make it, "yes"/"sure"/"do it" is "confirm" and "no"/"never mind" is "decline".
 
+Pain and soreness:
+- If the user reports pain, an injury or soreness without asking for a change ("my knee hurts when I squat", "I feel sore"), use "exercise_question" when they name an exercise, otherwise "other". Use swap_exercise or adjust_difficulty only when they ask to change the workout.
+
 {context}"""
 
 ANSWER_PROMPT = """You are FitStack's AI fitness coach. You are talking to the user inside the FitStack app.
@@ -131,7 +134,7 @@ Rules:
 - Formatting: the app only shows **bold** and "* " bullets. Don't use headings (#), tables or other Markdown.
 - Respect the user's limitations. Never suggest a movement that loads an injured area. For sharp or lasting pain, tell them to stop and see a professional.
 - Base exercise facts on the exercise details below when they are given.
-- You can't change the plan in this reply. If they want changes, tell them you can swap an exercise, shorten today's workout, or make it easier or harder, and they just need to ask.
+- You can't change the plan in this reply. Only when a change would clearly help (they're sore, in pain, short on time, or asked for one), say you can swap an exercise, shorten today's workout, or make it easier or harder. Don't end every reply with this.
 - Stay on fitness and training. Politely steer anything else back.
 
 {context}"""
