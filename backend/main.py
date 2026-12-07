@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routers import users, profiles, workouts, coach
+from routers import users, profiles, workouts, coach, progress
 
 
 @asynccontextmanager
@@ -19,6 +19,7 @@ app.include_router(users.router)
 app.include_router(profiles.router)
 app.include_router(workouts.router)
 app.include_router(coach.router)
+app.include_router(progress.router)
 
 
 @app.get("/")
