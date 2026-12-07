@@ -92,7 +92,7 @@ async def load_user_context(state: WorkoutAgentState) -> dict:
                 WorkoutProgram.status == "active",
             )
             .order_by(WorkoutProgram.start_date.desc())
-            .limit(1)
+            .limit(1) 
         )
 
         current_workout = None
